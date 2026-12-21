@@ -95,6 +95,9 @@
 /* Max possibly supported memory size (limited by IO mapped memory) */
 #define BRCMF_CHIP_MAX_MEMSIZE		(4 * 1024 * 1024)
 
+/* BCM4390 RAM size as Broadcom's driver sets it (bus->orig_ramsize) */
+#define BRCMF_CHIP_4390_RAMSIZE		3276800
+
 #define CORE_SB(base, field) \
 		(base + SBCONFIGOFF + offsetof(struct sbconfig, field))
 #define	SBCOREREV(sbidh) \
@@ -854,6 +857,18 @@ static u32 brcmf_chip_sysmem_ramsize(struct brcmf_core_priv *sysmem)
 
 	brcmf_dbg(INFO, "SYSMEM rev %u coreinfo 0x%08x: %u ROM, %u RAM banks\n",
 		  sysmem->pub.rev, coreinfo, nrb, nb);
+
+	/*
+	 * Broadcom's driver does not trust the BCM4390's SYSMEM geometry and
+	 * uses 3200 KiB from the 0x2a0000 base (dhd_pcie.c, "Temp fix for
+	 * si_sysmem_size() incorrect RAM size"). The firmware looks for
+	 * NVRAM and the shared area address at the top of that.
+	 */
+	if (sysmem->chip->pub.chip == BRCM_CC_4390_CHIP_ID) {
+		brcmf_info("BCM4390: SYSMEM reports %u bytes, using %u\n",
+			   memsize, BRCMF_CHIP_4390_RAMSIZE);
+		memsize = BRCMF_CHIP_4390_RAMSIZE;
+	}
 
 	return memsize;
 }

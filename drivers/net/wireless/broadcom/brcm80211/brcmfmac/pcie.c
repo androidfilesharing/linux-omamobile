@@ -82,7 +82,13 @@ BRCMF_FW_CLM_DEF(4389C1, "brcmfmac4389c1-pcie");
 BRCMF_FW_CLM_DEF(4383, "brcmfmac4383-pcie");
 /* BCM4398 rev 3, d0 (Pixel 8 Pro): the owner's firmware set */
 BRCMF_FW_CLM_DEF(4398D0, "brcmfmac4398d0-pcie");
-/* BCM4390 rev b1 (Pixel 11 Pro XL) */
+/*
+ * BCM4390, one firmware set per revision as Google ships them
+ * (fw_bcmdhd.bin_4390_<rev>): chip revision 0 is a0, 2 is b0 and 5 is b1.
+ * The b1 name is the one #481 already used for this chip.
+ */
+BRCMF_FW_CLM_DEF(4390A0, "brcmfmac4390a0-pcie");
+BRCMF_FW_CLM_DEF(4390B0, "brcmfmac4390b0-pcie");
 BRCMF_FW_CLM_DEF(4390B1, "brcmfmac4390b1-pcie");
 BRCMF_FW_CLM_DEF(54591, "brcmfmac54591-pcie");
 
@@ -127,8 +133,10 @@ static const struct brcmf_firmware_mapping brcmf_pcie_fwnames[] = {
 	BRCMF_FW_ENTRY(BRCM_CC_4387_CHIP_ID, 0xFFFFFFFF, 4387C2), /* revision ID 7 */
 	BRCMF_FW_ENTRY(BRCM_CC_4389_CHIP_ID, 0xFFFFFFFF, 4389C1),
 	BRCMF_FW_ENTRY(BRCM_CC_4383_CHIP_ID, 0xFFFFFFFF, 4383),
-	BRCMF_FW_ENTRY(BRCM_CC_4390_CHIP_ID, 0xFFFFFFFF, 4390B1),
 	BRCMF_FW_ENTRY(BRCM_CC_4398_CHIP_ID, 0xFFFFFFF8, 4398D0),
+	BRCMF_FW_ENTRY(BRCM_CC_4390_CHIP_ID, 0x00000003, 4390A0), /* rev 0 */
+	BRCMF_FW_ENTRY(BRCM_CC_4390_CHIP_ID, 0x0000001C, 4390B0), /* rev 2 */
+	BRCMF_FW_ENTRY(BRCM_CC_4390_CHIP_ID, 0xFFFFFFE0, 4390B1), /* rev 5 */
 };
 
 #define BRCMF_PCIE_FW_UP_TIMEOUT		5000 /* msec */
@@ -188,6 +196,21 @@ static const struct brcmf_firmware_mapping brcmf_pcie_fwnames[] = {
 #define BRCMF_PCIE_SRPWR_REQON_SHIFT		8
 #define BRCMF_PCIE_SRPWR_STATUS_SHIFT		16
 #define BRCMF_PCIE_SRPWR_TIMEOUT_US		15000
+/*
+ * BCM4390 b0 and b1 (chip revisions 2 and 5): before anything else
+ * Broadcom's driver sets PFM kickstart on PMU regulator 11 so the ASR does
+ * not crash on a cold start (dhd_pcie.c dhdpcie_chip_specific_init()). The
+ * PMU is reached through the config space indirect backplane access.
+ */
+#define BRCMF_PCIE_CFGREG_INDBP_ADDR		0x98
+#define BRCMF_PCIE_CFGREG_INDBP_DATA		0x9c
+#define BRCMF_PCIE_SSCTRL_BPACCESS_ENABLE	0x800c0
+#define BRCMF_PCIE_SSCTRL_BPACCESS_DISABLE	0x80080
+#define BRCMF_PCIE_4390_PMU_BASE		0x18018000
+#define BRCMF_PCIE_PMU_REGCTL_ADDR		0x658
+#define BRCMF_PCIE_PMU_REGCTL_DATA		0x65c
+#define BRCMF_PCIE_PMU_VREG11			0xb
+#define BRCMF_PCIE_PMU_PFM_KICKSTART_ENABLE	0x12000
 
 #define BRCMF_PCIE2_INTA			0x01
 #define BRCMF_PCIE2_INTB			0x02
@@ -2722,6 +2745,46 @@ static void brcmf_pcie_buscore_write32(void *ctx, u32 addr, u32 value)
 }
 
 
+static void brcmf_pcie_4390_asr_war(struct brcmf_pciedev_info *devinfo)
+{
+	struct pci_dev *pdev = devinfo->pdev;
+	u32 chipid, rev, bar0_win, ssctrl;
+
+	if (pdev->device != BRCM_PCIE_4390_DEVICE_ID)
+		return;
+
+	chipid = brcmf_pcie_buscore_read32(devinfo, SI_ENUM_BASE_DEFAULT);
+	if (chipid == 0xffffffff)
+		return;
+	rev = (chipid & CID_REV_MASK) >> CID_REV_SHIFT;
+	if (rev != 2 && rev != 5)
+		return;
+
+	pci_read_config_dword(pdev, BRCMF_PCIE_BAR0_WINDOW, &bar0_win);
+	pci_read_config_dword(pdev, BRCMF_PCIE_CFGREG_SUBSYSTEM_CONTROL,
+			      &ssctrl);
+
+	pci_write_config_dword(pdev, BRCMF_PCIE_BAR0_WINDOW,
+			       BRCMF_PCIE_4390_PMU_BASE);
+	pci_write_config_dword(pdev, BRCMF_PCIE_CFGREG_SUBSYSTEM_CONTROL,
+			       BRCMF_PCIE_SSCTRL_BPACCESS_ENABLE);
+	pci_write_config_dword(pdev, BRCMF_PCIE_CFGREG_INDBP_ADDR,
+			       BRCMF_PCIE_PMU_REGCTL_ADDR);
+	pci_write_config_dword(pdev, BRCMF_PCIE_CFGREG_INDBP_DATA,
+			       BRCMF_PCIE_PMU_VREG11);
+	pci_write_config_dword(pdev, BRCMF_PCIE_CFGREG_INDBP_ADDR,
+			       BRCMF_PCIE_PMU_REGCTL_DATA);
+	pci_write_config_dword(pdev, BRCMF_PCIE_CFGREG_INDBP_DATA,
+			       BRCMF_PCIE_PMU_PFM_KICKSTART_ENABLE);
+
+	/* restored the way Broadcom's driver restores them */
+	pci_write_config_dword(pdev, BRCMF_PCIE_BAR0_WINDOW, bar0_win);
+	pci_write_config_dword(pdev, BRCMF_PCIE_CFGREG_SUBSYSTEM_CONTROL,
+			       BRCMF_PCIE_SSCTRL_BPACCESS_DISABLE);
+	pci_info(pdev, "BCM4390 rev %u: PFM kickstart set (ssctrl was 0x%08x)\n",
+		 rev, ssctrl);
+}
+
 static int brcmf_pcie_buscoreprep(void *ctx)
 {
 	struct brcmf_pciedev_info *devinfo = ctx;
@@ -2730,6 +2793,9 @@ static int brcmf_pcie_buscoreprep(void *ctx)
 	err = brcmf_pcie_get_resource(devinfo);
 	if (err)
 		return err;
+
+	/* first, as Broadcom's driver does on attach */
+	brcmf_pcie_4390_asr_war(devinfo);
 
 	/* before the first access to a core outside the always-on domain */
 	brcmf_pcie_srpwr_request(devinfo);
@@ -3744,6 +3810,7 @@ static const struct pci_device_id brcmf_pcie_devid_table[] = {
 	BRCMF_PCIE_DEVICE(BRCM_PCIE_4383_DEVICE_ID, WCC_SEED),
 	BRCMF_PCIE_DEVICE(BRCM_PCIE_4390_DEVICE_ID, WCC_SEED),
 	BRCMF_PCIE_DEVICE(BRCM_PCIE_4398_DEVICE_ID, WCC_SEED),
+	BRCMF_PCIE_DEVICE(BRCM_PCIE_4390_DEVICE_ID, WCC_SEED),
 	BRCMF_PCIE_DEVICE(BRCM_PCIE_43752_DEVICE_ID, WCC_SEED),
 	BRCMF_PCIE_DEVICE(CY_PCIE_54591_DEVICE_ID, CYW),
 	{ /* end: all zeroes */ }
