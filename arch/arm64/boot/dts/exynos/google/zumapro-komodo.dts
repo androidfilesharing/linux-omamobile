@@ -332,6 +332,7 @@
  * this board's KM4 panel yet, so no DSI link is described.
  */
 &decon0 {
+	compatible = "google,zumapro-komodo-decon", "google,zumapro-decon";
 	memory-region = <&display_pool>, <&cont_splash_mem>;
 	memory-region-names = "pool", "boot-framebuffer";
 	status = "okay";

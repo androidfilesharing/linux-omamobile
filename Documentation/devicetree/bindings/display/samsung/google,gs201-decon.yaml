@@ -28,6 +28,9 @@ properties:
       - items:
           - const: google,gs101-decon
           - const: google,gs201-decon
+      - items:
+          - const: google,zumapro-komodo-decon
+          - const: google,zumapro-decon
 
   reg:
     items:

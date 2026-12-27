@@ -259,6 +259,18 @@ static const struct drm_display_mode hk3_decon_modes[] = {
 	HK3_DECON_MODE(120),
 };
 
+/*
+ * Pixel 9 Pro XL (komodo). The bootloader scans out 1344x2992, the same
+ * active size as the Pixel 8 Pro HK3 table above. The shared zumapro
+ * table is the Pixel 9a's 1080x2424, so komodo binds its own compatible.
+ * The KM4 porch values are not measured separately; the boot-state check
+ * uses the active size. The HK3 porches are kept for the mode list.
+ */
+static const struct drm_display_mode komodo_decon_modes[] = {
+	HK3_DECON_MODE(60),
+	HK3_DECON_MODE(120),
+};
+
 struct gs_decon_soc_data {
 	const struct drm_display_mode *modes;
 	unsigned int num_modes;
@@ -301,6 +313,18 @@ static const struct gs_decon_soc_data gs101_decon_data = {
 static const struct gs_decon_soc_data zumapro_decon_data = {
 	.modes = tegu_decon_modes,
 	.num_modes = ARRAY_SIZE(tegu_decon_modes),
+	.image_size_reg = 0x001c,
+	.source_offset_reg = 0x0018,
+	.shadow_update_mask = SHD_REG_UP_REQ_FLIP(0x3fff),
+	.separate_source_height = true,
+	.padded_pitch = true,
+	.start_hw_trigger = true,
+	.floors_optional = true,
+};
+
+static const struct gs_decon_soc_data komodo_decon_data = {
+	.modes = komodo_decon_modes,
+	.num_modes = ARRAY_SIZE(komodo_decon_modes),
 	.image_size_reg = 0x001c,
 	.source_offset_reg = 0x0018,
 	.shadow_update_mask = SHD_REG_UP_REQ_FLIP(0x3fff),
@@ -1639,6 +1663,7 @@ static const struct of_device_id gs_decon_of_match[] = {
 	{ .compatible = "google,gs101-decon", .data = &gs101_decon_data },
 	{ .compatible = "google,gs201-decon", .data = &gs201_decon_data },
 	{ .compatible = "google,zuma-decon", .data = &zuma_decon_data },
+	{ .compatible = "google,zumapro-komodo-decon", .data = &komodo_decon_data },
 	{ .compatible = "google,zumapro-decon", .data = &zumapro_decon_data },
 	{ /* sentinel */ }
 };
