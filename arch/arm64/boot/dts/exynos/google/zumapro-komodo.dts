@@ -57,12 +57,30 @@
 		/* ABL's splash, still scanned out by DPP0 at handover. */
 		framebuffer0: framebuffer {
 			compatible = "simple-framebuffer";
+			panel = <&panel0>;
 			memory-region = <&cont_splash_mem>;
 			width = <1344>;
 			height = <2992>;
 			stride = <(1344 * 4)>;
 			format = "a8r8g8b8";
 		};
+	};
+
+	/*
+	 * Without a panel node simpledrm estimates the display's physical
+	 * size from its pixels at 96 dpi: 355x791 mm instead of 70x155 mm,
+	 * which sizes everything that works in millimetres (the on-screen
+	 * keyboard is half as tall as it should be) wrongly. simpledrm reads
+	 * width-mm and height-mm from the panel node named by the
+	 * framebuffer's panel property. The node stays disabled so that
+	 * fw_devlink does not make the framebuffer wait for a driver this
+	 * node will never have. 70x155 mm is the Pixel 9 Pro XL panel size
+	 * used by gs-decon.
+	 */
+	panel0: panel {
+		status = "disabled";
+		width-mm = <70>;
+		height-mm = <155>;
 	};
 
 	/*
